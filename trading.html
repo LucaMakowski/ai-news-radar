@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trading News Radar | Market Intelligence</title>
+    <meta
+      name="description"
+      content="Live news finder for trading and market topics: earnings, macro events, CEO moves, prediction markets (Polymarket, Kalshi), M&A, and regulatory news that moves markets."
+    />
+    <link rel="icon" href="./assets/logo.svg" type="image/svg+xml" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-2: #1c2330;
+        --border: #30363d;
+        --text: #e6edf3;
+        --text-muted: #8b949e;
+        --text-dim: #6e7681;
+        --accent: #58a6ff;
+        --accent-hover: #79c0ff;
+        --green: #3fb950;
+        --yellow: #d29922;
+        --orange: #e3751c;
+        --red: #f85149;
+        --purple: #bc8cff;
+        --pink: #f778ba;
+        --teal: #56d364;
+        --radius: 6px;
+        --radius-lg: 10px;
+      }
+
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+        min-height: 100vh;
+      }
+
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { color: var(--accent-hover); text-decoration: underline; }
+
+      /* Layout */
+      .shell { max-width: 960px; margin: 0 auto; padding: 0 16px 48px; }
+
+      /* Header */
+      .hero {
+        padding: 28px 0 20px;
+        border-bottom: 1px solid var(--border);
+        margin-bottom: 20px;
+      }
+      .hero-nav {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-bottom: 14px;
+      }
+      .hero-nav a { color: var(--text-muted); }
+      .hero-nav a:hover { color: var(--accent); }
+      .hero-headline {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
+      .hero-icon {
+        width: 36px;
+        height: 36px;
+        background: linear-gradient(135deg, #1a3a4a 0%, #0d2235 100%);
+        border: 1px solid #1d4a6a;
+        border-radius: var(--radius);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+        flex-shrink: 0;
+      }
+      .hero-eyebrow {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        text-transform: uppercase;
+      }
+      h1 { font-size: 22px; font-weight: 700; color: var(--text); }
+      .hero-sub {
+        font-size: 13px;
+        color: var(--text-muted);
+        margin-top: 6px;
+      }
+      .hero-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--text-dim);
+      }
+      .updated-dot {
+        width: 6px; height: 6px;
+        border-radius: 50%;
+        background: var(--green);
+        animation: pulse 2s infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+      }
+
+      /* Stats row */
+      .stats-row {
+        display: flex;
+        gap: 20px;
+        margin: 14px 0;
+        flex-wrap: wrap;
+      }
+      .stat-chip {
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+      .stat-chip strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      /* Controls */
+      .controls {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .search-wrap {
+        flex: 1;
+        min-width: 200px;
+        position: relative;
+      }
+      .search-wrap svg {
+        position: absolute;
+        left: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--text-dim);
+        pointer-events: none;
+      }
+      input[type="search"] {
+        width: 100%;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--text);
+        font-size: 13px;
+        padding: 7px 10px 7px 32px;
+        outline: none;
+        -webkit-appearance: none;
+      }
+      input[type="search"]:focus { border-color: var(--accent); }
+      input[type="search"]::placeholder { color: var(--text-dim); }
+
+      /* Topic tabs */
+      .topic-tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+      .topic-btn {
+        padding: 5px 12px;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.15s;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .topic-btn:hover { border-color: var(--accent); color: var(--accent); }
+      .topic-btn.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #0d1117;
+        font-weight: 600;
+      }
+      .topic-btn .count {
+        background: rgba(255,255,255,0.15);
+        border-radius: 10px;
+        padding: 0 5px;
+        font-size: 11px;
+      }
+      .topic-btn.active .count { background: rgba(0,0,0,0.2); }
+
+      /* Source filter */
+      .source-filter-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      select {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--text);
+        font-size: 12px;
+        padding: 6px 10px;
+        outline: none;
+        cursor: pointer;
+      }
+      select:focus { border-color: var(--accent); }
+
+      /* Result bar */
+      .result-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+      .result-bar strong { color: var(--text); }
+
+      /* News list */
+      .news-list { display: flex; flex-direction: column; gap: 1px; }
+
+      /* News card */
+      .news-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 12px 14px;
+        transition: border-color 0.15s;
+        margin-bottom: 4px;
+      }
+      .news-card:hover { border-color: #444c56; }
+
+      .card-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+        font-size: 11px;
+      }
+
+      /* Topic badge */
+      .badge {
+        padding: 2px 7px;
+        border-radius: 10px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .badge-prediction_market { background: #1a2a3a; color: #58a6ff; border: 1px solid #1d4a6a; }
+      .badge-earnings          { background: #1a2d1a; color: #3fb950; border: 1px solid #1a4a1a; }
+      .badge-ceo_event         { background: #2d1a2d; color: #bc8cff; border: 1px solid #4a1a6a; }
+      .badge-macro_event       { background: #2d2200; color: #d29922; border: 1px solid #5a4000; }
+      .badge-merger_acquisition { background: #2d1a1a; color: #f85149; border: 1px solid #6a1a1a; }
+      .badge-regulatory        { background: #2d1a10; color: #e3751c; border: 1px solid #6a2a00; }
+      .badge-market_move       { background: #1a2d2d; color: #56d364; border: 1px solid #1a5a4a; }
+      .badge-crypto_market     { background: #2d1a2d; color: #f778ba; border: 1px solid #5a1a4a; }
+      .badge-general_markets   { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+
+      /* Source chip */
+      .source-chip {
+        color: var(--text-dim);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 1px 6px;
+        font-size: 10px;
+        font-weight: 500;
+      }
+      .source-chip.trusted {
+        color: var(--accent);
+        border-color: #1d4a6a;
+        background: #0d1e2e;
+      }
+
+      .card-time {
+        color: var(--text-dim);
+        font-size: 11px;
+        margin-left: auto;
+      }
+
+      .card-title {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--text);
+        line-height: 1.45;
+        display: block;
+      }
+      .card-title:hover { color: var(--accent-hover); text-decoration: none; }
+
+      .card-signals {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+      }
+      .signal-tag {
+        font-size: 10px;
+        color: var(--text-dim);
+        background: var(--surface-2);
+        border-radius: 3px;
+        padding: 1px 5px;
+      }
+
+      /* Score bar */
+      .score-bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font-size: 10px;
+        color: var(--text-dim);
+      }
+      .score-dot {
+        width: 5px; height: 5px;
+        border-radius: 50%;
+      }
+
+      /* Empty state */
+      .empty-state {
+        text-align: center;
+        padding: 48px 16px;
+        color: var(--text-muted);
+      }
+      .empty-state p { margin-top: 8px; font-size: 13px; color: var(--text-dim); }
+
+      /* Loading */
+      .loading-state {
+        text-align: center;
+        padding: 48px 16px;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      /* Footer */
+      .page-footer {
+        margin-top: 40px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        color: var(--text-dim);
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      /* Source status */
+      .source-status-wrap {
+        margin-top: 20px;
+        padding: 12px 14px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+      .source-status-head {
+        display: flex;
+        justify-content: space-between;
+        cursor: pointer;
+        user-select: none;
+      }
+      .source-status-head:hover { color: var(--text); }
+      .source-status-list {
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .source-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .source-ok { color: var(--green); }
+      .source-err { color: var(--red); }
+
+      @media (max-width: 600px) {
+        h1 { font-size: 18px; }
+        .topic-tabs { gap: 4px; }
+        .topic-btn { padding: 4px 10px; font-size: 11px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <nav class="hero-nav">
+          <a href="./index.html">← AI News Radar</a>
+          &nbsp;/&nbsp; Trading News
+        </nav>
+        <div class="hero-headline">
+          <div class="hero-icon">📈</div>
+          <div>
+            <p class="hero-eyebrow">Trading News Radar</p>
+            <h1>Market Intelligence Feed</h1>
+          </div>
+        </div>
+        <p class="hero-sub">
+          Live market-moving news: earnings, macro events, CEO moves, prediction markets (Polymarket, Kalshi), M&A, and regulatory actions.
+        </p>
+        <div class="hero-meta">
+          <span class="updated-dot" id="statusDot"></span>
+          <span id="updatedAt">Loading…</span>
+        </div>
+        <div class="stats-row" id="statsRow"></div>
+      </header>
+
+      <!-- Controls -->
+      <div class="controls">
+        <div class="search-wrap">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input id="searchInput" type="search" placeholder="Search news, sources, topics…" />
+        </div>
+        <div class="source-filter-wrap">
+          <select id="sourceSelect">
+            <option value="">All sources</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Topic tabs -->
+      <div class="topic-tabs" id="topicTabs"></div>
+
+      <!-- Result bar -->
+      <div class="result-bar">
+        <span id="resultCount">Loading…</span>
+      </div>
+
+      <!-- News list -->
+      <div id="newsList" class="news-list">
+        <div class="loading-state">Loading market news…</div>
+      </div>
+
+      <!-- Source status (collapsed) -->
+      <div class="source-status-wrap" id="sourceStatusWrap" style="display:none">
+        <div class="source-status-head" id="sourceStatusHead">
+          <span>Data sources</span>
+          <span id="sourceStatusToggle">▸ show</span>
+        </div>
+        <div class="source-status-list" id="sourceStatusList" style="display:none"></div>
+      </div>
+
+      <footer class="page-footer">
+        <span>Trading News Radar — powered by <a href="./index.html">AI News Radar</a></span>
+        <span>Updates every 30 min via GitHub Actions</span>
+      </footer>
+    </main>
+
+    <script src="./assets/trading.js?v=trading-v1" defer></script>
+  </body>
+</html>

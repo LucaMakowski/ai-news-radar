@@ -33,6 +33,11 @@ except ModuleNotFoundError:  # pragma: no cover - direct `python scripts/update_
     from ai_relevance import add_ai_relevance_fields, score_ai_relevance
 
 try:
+    from scripts.trading_relevance import add_trading_relevance_fields
+except ModuleNotFoundError:  # pragma: no cover - direct `python scripts/update_news.py`
+    from trading_relevance import add_trading_relevance_fields
+
+try:
     import feedparser
 except ModuleNotFoundError:
     feedparser = None
@@ -132,6 +137,68 @@ X_API_POST_READ_COST_USD = 0.005
 X_API_DEFAULT_QUERY = '(AI OR "artificial intelligence" OR "large language model" OR LLM) lang:en -is:retweet has:links'
 X_API_DEFAULT_MAX_RESULTS = 20
 X_API_MAX_QUERY_CHARS = 512
+
+TRADING_RSS_FEEDS: tuple[dict[str, str], ...] = (
+    {
+        "xml_url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+        "html_url": "https://www.marketwatch.com",
+        "site_id": "marketwatch",
+        "site_name": "MarketWatch",
+        "source": "MarketWatch",
+    },
+    {
+        "xml_url": "https://search.cnbc.com/rs/search/combinedcombined.do?partnerId=wrss01&hdlCount=10&topic=100003114&topicName=Finance",
+        "html_url": "https://www.cnbc.com/finance/",
+        "site_id": "cnbc",
+        "site_name": "CNBC",
+        "source": "CNBC Finance",
+    },
+    {
+        "xml_url": "https://search.cnbc.com/rs/search/combinedcombined.do?partnerId=wrss01&hdlCount=10&topic=100003103&topicName=Markets",
+        "html_url": "https://www.cnbc.com/markets/",
+        "site_id": "cnbc",
+        "site_name": "CNBC",
+        "source": "CNBC Markets",
+    },
+    {
+        "xml_url": "https://feeds.reuters.com/reuters/businessNews",
+        "html_url": "https://www.reuters.com/business/",
+        "site_id": "reuters",
+        "site_name": "Reuters",
+        "source": "Reuters Business",
+    },
+    {
+        "xml_url": "https://feeds.reuters.com/reuters/marketsNews",
+        "html_url": "https://www.reuters.com/markets/",
+        "site_id": "reuters",
+        "site_name": "Reuters",
+        "source": "Reuters Markets",
+    },
+    {
+        "xml_url": "https://finance.yahoo.com/rss/topfinstories",
+        "html_url": "https://finance.yahoo.com",
+        "site_id": "yahoo_finance",
+        "site_name": "Yahoo Finance",
+        "source": "Yahoo Finance Top Stories",
+    },
+    {
+        "xml_url": "https://www.theblock.co/rss.xml",
+        "html_url": "https://www.theblock.co",
+        "site_id": "theblock",
+        "site_name": "The Block",
+        "source": "The Block",
+    },
+    {
+        "xml_url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        "html_url": "https://www.coindesk.com",
+        "site_id": "coindesk",
+        "site_name": "CoinDesk",
+        "source": "CoinDesk",
+    },
+)
+
+SEC_8K_FEED_URL = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&dateb=&owner=include&count=40&search_text=&output=atom"
+TRADING_DATA_FILE = "latest-trading.json"
 
 
 @dataclass
@@ -1849,6 +1916,168 @@ def fetch_newsnow(session: requests.Session, now: datetime) -> list[RawItem]:
     return out
 
 
+def fetch_trading_rss_feed(
+    session: requests.Session,
+    now: datetime,
+    feed_info: dict[str, str],
+) -> list[RawItem]:
+    """Fetch and parse a single financial RSS/Atom feed into RawItems."""
+    xml_url = feed_info["xml_url"]
+    site_id = feed_info["site_id"]
+    site_name = feed_info["site_name"]
+    source = feed_info.get("source", site_name)
+
+    try:
+        resp = session.get(xml_url, timeout=30, headers={"Accept": "application/rss+xml,application/atom+xml,text/xml,*/*"})
+        resp.raise_for_status()
+    except Exception:
+        return []
+
+    entries = parse_feed_entries_via_xml(resp.content)
+    if not entries and feedparser is not None:
+        try:
+            parsed = feedparser.parse(resp.text)
+            for entry in parsed.entries:
+                title = str(entry.get("title") or "").strip()
+                link = str(entry.get("link") or "").strip()
+                published = entry.get("published") or entry.get("updated")
+                if title and link:
+                    entries.append({"title": title, "link": link, "published": published})
+        except Exception:
+            pass
+
+    out: list[RawItem] = []
+    for entry in entries:
+        title = str(entry.get("title") or "").strip()
+        url = str(entry.get("link") or "").strip()
+        if not title or not url:
+            continue
+        published = parse_date_any(entry.get("published"), now)
+        out.append(
+            RawItem(
+                site_id=site_id,
+                site_name=site_name,
+                source=source,
+                title=title,
+                url=url,
+                published_at=published,
+                meta={"feed_url": xml_url},
+            )
+        )
+    return out
+
+
+def fetch_sec_8k(session: requests.Session, now: datetime) -> list[RawItem]:
+    """Fetch recent SEC 8-K material event filings from EDGAR Atom feed."""
+    site_id = "sec_edgar"
+    site_name = "SEC EDGAR"
+    source = "SEC 8-K Filings"
+    try:
+        resp = session.get(SEC_8K_FEED_URL, timeout=30, headers={"Accept": "application/atom+xml,text/xml,*/*"})
+        resp.raise_for_status()
+    except Exception:
+        return []
+
+    out: list[RawItem] = []
+    try:
+        root = ET.fromstring(resp.content)
+    except Exception:
+        return out
+
+    ns = {"atom": "http://www.w3.org/2005/Atom"}
+    for entry in root.findall(".//atom:entry", ns) or root.findall(".//entry"):
+        title_el = entry.find("atom:title", ns) or entry.find("title")
+        link_el = entry.find("atom:link", ns) or entry.find("link")
+        updated_el = entry.find("atom:updated", ns) or entry.find("updated") or entry.find("published")
+
+        title = (title_el.text or "").strip() if title_el is not None else ""
+        url = ""
+        if link_el is not None:
+            url = (link_el.get("href") or link_el.text or "").strip()
+        published_text = (updated_el.text or "").strip() if updated_el is not None else ""
+
+        if not title or not url:
+            continue
+
+        # Extract company name and event type from SEC filing title
+        # Format: "company-name 8-K 2024-01-01" or similar
+        published = parse_date_any(published_text, now)
+        out.append(
+            RawItem(
+                site_id=site_id,
+                site_name=site_name,
+                source=source,
+                title=title,
+                url=url,
+                published_at=published,
+                meta={"feed_url": SEC_8K_FEED_URL},
+            )
+        )
+    return out
+
+
+def collect_trading(
+    session: requests.Session,
+    now: datetime,
+) -> tuple[list[RawItem], list[dict[str, Any]]]:
+    """Collect trading-focused news from financial RSS feeds and SEC EDGAR."""
+    raw_items: list[RawItem] = []
+    statuses: list[dict[str, Any]] = []
+
+    # Financial RSS feeds
+    seen_feed_ids: set[str] = set()
+    for feed_info in TRADING_RSS_FEEDS:
+        feed_id = f"{feed_info['site_id']}::{feed_info['xml_url']}"
+        if feed_id in seen_feed_ids:
+            continue
+        seen_feed_ids.add(feed_id)
+        start = time.perf_counter()
+        error = None
+        count = 0
+        try:
+            items = fetch_trading_rss_feed(session, now, feed_info)
+            count = len(items)
+            raw_items.extend(items)
+        except Exception as exc:
+            error = str(exc)
+        elapsed_ms = int((time.perf_counter() - start) * 1000)
+        statuses.append(
+            {
+                "site_id": feed_info["site_id"],
+                "site_name": feed_info["site_name"],
+                "ok": error is None,
+                "item_count": count,
+                "duration_ms": elapsed_ms,
+                "error": error,
+                "feed_url": feed_info["xml_url"],
+            }
+        )
+
+    # SEC 8-K material event filings
+    start = time.perf_counter()
+    error = None
+    sec_count = 0
+    try:
+        sec_items = fetch_sec_8k(session, now)
+        sec_count = len(sec_items)
+        raw_items.extend(sec_items)
+    except Exception as exc:
+        error = str(exc)
+    elapsed_ms = int((time.perf_counter() - start) * 1000)
+    statuses.append(
+        {
+            "site_id": "sec_edgar",
+            "site_name": "SEC EDGAR",
+            "ok": error is None,
+            "item_count": sec_count,
+            "duration_ms": elapsed_ms,
+            "error": error,
+        }
+    )
+
+    return raw_items, statuses
+
+
 def collect_all(session: requests.Session, now: datetime) -> tuple[list[RawItem], list[dict[str, Any]]]:
     tasks = [
         ("official_ai", "Official AI Updates", fetch_official_ai_updates),
@@ -3418,11 +3647,13 @@ def main() -> int:
     waytoagi_path = output_dir / "waytoagi-7d.json"
     title_cache_path = output_dir / "title-zh-cache.json"
     email_digest_path = output_dir / AGENTMAIL_DIGEST_FILE
+    trading_path = output_dir / TRADING_DATA_FILE
 
     archive = load_archive(archive_path)
 
     session = create_session()
     raw_items, statuses = collect_all(session, now)
+    trading_raw_items, trading_source_statuses = collect_trading(session, now)
     rss_feed_statuses: list[dict[str, Any]] = []
     email_digest_payload, agentmail_status = maybe_fetch_agentmail_digest(
         session,
@@ -3713,6 +3944,87 @@ def main() -> int:
     waytoagi_path.write_text(json.dumps(sanitize_public_payload(waytoagi_payload), ensure_ascii=False, indent=2), encoding="utf-8")
     title_cache_path.write_text(json.dumps(sanitize_public_payload(title_cache), ensure_ascii=False, indent=2), encoding="utf-8")
 
+    # Build trading news output: score all AI items + dedicated financial feeds
+    trading_candidates: list[dict[str, Any]] = []
+    for item in latest_items_all:
+        trading_candidates.append(add_trading_relevance_fields(item))
+
+    # Add trading-specific feed items (deduplicate against archive first)
+    window_start = now - timedelta(hours=args.window_hours)
+    for raw in trading_raw_items:
+        title = (raw.title or "").strip()
+        url = normalize_url(raw.url or "")
+        if not title or not url or not url.startswith("http"):
+            continue
+        item_id = make_item_id(raw.site_id, raw.source, title, url)
+        if item_id in archive:
+            # Already in archive; use the archived record (may have timestamps)
+            existing = dict(archive[item_id])
+            existing["title"] = maybe_fix_mojibake(title)
+            existing["source"] = normalize_source_for_display(raw.site_id, raw.source, url)
+            scored = add_trading_relevance_fields(existing)
+            trading_candidates.append(scored)
+        else:
+            record: dict[str, Any] = {
+                "id": item_id,
+                "site_id": raw.site_id,
+                "site_name": raw.site_name,
+                "source": normalize_source_for_display(raw.site_id, raw.source, url),
+                "title": maybe_fix_mojibake(title),
+                "url": url,
+                "published_at": iso(raw.published_at),
+                "first_seen_at": iso(now),
+                "last_seen_at": iso(now),
+            }
+            scored = add_trading_relevance_fields(record)
+            trading_candidates.append(scored)
+
+    # Filter to trading-relevant items within the window
+    trading_items_all: list[dict[str, Any]] = []
+    for item in trading_candidates:
+        if not item.get("trading_is_related"):
+            continue
+        ts = event_time(item)
+        if ts and ts >= window_start:
+            trading_items_all.append(item)
+
+    trading_items_all.sort(key=lambda x: event_time(x) or datetime.min.replace(tzinfo=UTC), reverse=True)
+    trading_items_dedup = dedupe_items_by_title_url(trading_items_all, random_pick=False)
+
+    # Label distribution for stats
+    trading_label_counts: dict[str, int] = {}
+    for item in trading_items_dedup:
+        lbl = str(item.get("trading_label") or "general_markets")
+        trading_label_counts[lbl] = trading_label_counts.get(lbl, 0) + 1
+
+    trading_site_stat: dict[str, dict[str, Any]] = {}
+    for item in trading_items_dedup:
+        sid = item.get("site_id", "unknown")
+        if sid not in trading_site_stat:
+            trading_site_stat[sid] = {
+                "site_id": sid,
+                "site_name": item.get("site_name", sid),
+                "count": 0,
+            }
+        trading_site_stat[sid]["count"] += 1
+
+    trading_payload = {
+        "generated_at": generated_at,
+        "window_hours": args.window_hours,
+        "total_items": len(trading_items_dedup),
+        "trading_relevance_threshold": 0.60,
+        "label_counts": trading_label_counts,
+        "site_count": len(trading_site_stat),
+        "site_stats": sorted(trading_site_stat.values(), key=lambda x: x["count"], reverse=True),
+        "trading_source_statuses": trading_source_statuses,
+        "items": trading_items_dedup,
+    }
+
+    trading_path.write_text(
+        json.dumps(sanitize_public_payload(trading_payload), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
     print(f"Wrote: {latest_path} ({len(latest_items)} items)")
     print(f"Wrote: {latest_all_path} ({len(latest_items_all_dedup)} all-mode items)")
     print(f"Wrote: {daily_brief_path} ({daily_brief_payload.get('total_items', 0)} brief items)")
@@ -3724,6 +4036,7 @@ def main() -> int:
         print(f"Wrote: {email_digest_path} ({email_digest_payload.get('total_messages', 0)} email items)")
     print(f"Wrote: {waytoagi_path} ({waytoagi_payload.get('count_7d', 0)} items)")
     print(f"Wrote: {title_cache_path} ({len(title_cache)} entries)")
+    print(f"Wrote: {trading_path} ({len(trading_items_dedup)} trading items)")
 
     return 0
 
